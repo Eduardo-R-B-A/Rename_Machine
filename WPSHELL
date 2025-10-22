@@ -1,0 +1,71 @@
+$LogFilePath = "C:\Windows\Logs\ComputerRename.txt"
+function Write-Log {
+   param (
+       [string]$Message
+   )
+   $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+   $LogMessage = "$Timestamp - $Message"
+   Add-Content -Path $LogFilePath -Value $LogMessage
+}
+try {
+   Write-Log "Script iniciado."
+   # Obter informações necessárias do sistema
+   $ComputerModel = (Get-WmiObject -Class Win32_ComputerSystem).Model
+   $SerialNumber = (Get-WmiObject -Class Win32_BIOS).SerialNumber
+   $ChassisTypes = (Get-WmiObject -Class Win32_SystemEnclosure).ChassisTypes
+   $Gateway = (Get-WmiObject -Class Win32_NetworkAdapterConfiguration | Where-Object { $_.DefaultIPGateway } | Select-Object -ExpandProperty DefaultIPGateway)
+   Write-Log "Informações do sistema obtidas."
+   # Truncar o número de série se for maior que 12 caracteres
+   if ($SerialNumber.Length -gt 12) {
+       $SerialNumber = $SerialNumber.Substring(0, 12)
+       Write-Log "Número de série truncado para 12 caracteres."
+   }
+   # Função para determinar o prefixo do nome do computador com base no gateway
+   function Get-ComputerNamePrefix {
+       param ($Gateway)
+       switch ($Gateway) {
+           "10.8.12.1" { return "CB" }
+           "10.15.200.1" { return "CB" }
+           "10.130.200.1" { return "CB" }
+           "10.151.120.1" { return "CB" }
+           "10.3.11.1" { return "SP" }
+           "10.151.110.1" { return "SP" }
+           "10.10.1.1" { return "BA" }
+           "10.151.130.1" { return "BA" }
+           "10.64.12.1" { return "BB" }
+           "10.64.102.1" { return "BB" }
+           "10.150.60.1" { return "BB" }
+           "10.151.140.1" { return "BB" }
+           "10.12.0.1" { return "SA" }
+           "10.12.144.1" { return "SA" }
+           "10.151.140.1" { return "SA" }
+           default { return "AZ" }
+       }
+   }
+   # Função para determinar o sufixo do nome do computador com base no tipo de chassis
+   function Get-ComputerNameSuffix {
+       param ($ChassisTypes)
+       if ($ChassisTypes -contains 3 -or $ChassisTypes -contains 4 -or $ChassisTypes -contains 6 -or $ChassisTypes -contains 7 -or $ChassisTypes -contains 13 -or $ChassisTypes -contains 15) {
+           return "E"
+       } elseif ($ChassisTypes -contains 8 -or $ChassisTypes -contains 9 -or $ChassisTypes -contains 10 -or $ChassisTypes -contains 12) {
+           return "N"
+       } else {
+           return "U" # Tipo de chassis desconhecido
+       }
+   }
+   # Gerar o novo nome do computador
+   $Prefix = Get-ComputerNamePrefix -Gateway $Gateway
+   $Suffix = Get-ComputerNameSuffix -ChassisTypes $ChassisTypes
+   $NewComputerName = "$Prefix$SerialNumber$Suffix"
+   Write-Log "Novo nome do computador gerado: $NewComputerName"
+   Write-Log "Enviando comando /leave"
+   Start-Process -FilePath "cmd.exe" -ArgumentList "/c dsregcmd /leave /debug" -Wait
+   Write-Log "Iniciando rename"
+   # Renomear o computador
+   Rename-Computer -NewName $NewComputerName -Force -Restart -ErrorAction Stop
+   Write-Log "Computador renomeado com sucesso. Reiniciando..."
+}
+catch {
+   Write-Log "Ocorreu um erro: $_"
+   Write-Error "Ocorreu um erro: $_"
+}
